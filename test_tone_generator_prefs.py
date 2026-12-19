@@ -5,8 +5,16 @@ import tone_generator
 from tone_generator import MainFrame
 
 
+_APP = None
+
+
 def _ensure_app():
-    return wx.GetApp() or wx.App(False)
+    # The app object must stay referenced, or it is destroyed as soon as the
+    # helper returns and every later wx call reports that no app exists.
+    global _APP
+    if _APP is None:
+        _APP = wx.GetApp() or wx.App(False)
+    return _APP
 
 
 def _no_devices(monkeypatch):

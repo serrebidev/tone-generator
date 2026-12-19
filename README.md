@@ -17,6 +17,7 @@ More serrebi projects: [projects.serrebiradio.com](https://projects.serrebiradio
 - Plays the tone through any chosen output device: speakers, headphones, or another interface.
 - Keyboard-accessible controls and menu shortcuts.
 - Configurable small and large frequency step sizes.
+- Remembers the last frequency and volume you set, and starts with them next time.
 - Stereo output options for both, left-only, or right-only playback.
 - Single-file Windows executable built with PyInstaller.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.13 - 2026-12-19
+
+- Tone Generator now remembers the last frequency and volume you set, and starts with them next time. A first run still starts at 1000 Hz and 30 percent volume. Suggested by MichalSuchy in issue #2.
+
 ## 1.0.12 - 2026-11-24
 
 - Help > Report an issue on GitHub asks for a title and a description in accessible dialogs, then opens GitHub's new issue page with both filled in and your Tone Generator version and system added. Sign in on GitHub and press Create.

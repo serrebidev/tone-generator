@@ -22,7 +22,8 @@ those come the capture devices: a microphone, line in, a loopback such as
 Stereo Mix, or any other device that can capture audio. Settings -> Output
 device chooses where the tone is played, so it can go to speakers, headphones,
 or another interface. Both choices, and the step sizes from Settings -> Step
-sizes..., persist between sessions via wx.Config.
+sizes..., persist between sessions via wx.Config. So do the last frequency
+and volume you set: the app starts with them next time.
 """
 
 import threading
@@ -48,10 +49,15 @@ CFG_SMALL_STEP = "small_step"
 CFG_LARGE_STEP = "large_step"
 CFG_LISTEN_DEVICE = "listen_device"
 CFG_OUTPUT_DEVICE = "output_device"
+CFG_FREQUENCY = "frequency"
+CFG_VOLUME = "volume"
 # Stored for "system default", because wx.Config has no null integer.
 DEVICE_SYSTEM_DEFAULT = -1
 DEFAULT_SMALL_STEP = 10
 DEFAULT_LARGE_STEP = 100
+# First-run frequency and volume, matching the audio engine's own defaults.
+DEFAULT_FREQUENCY = 1000.0
+DEFAULT_VOLUME = 30
 STEP_MIN = 1
 STEP_MAX = 10000
 
@@ -191,6 +197,16 @@ class MainFrame(wx.Frame):
         if self.output_device is None:
             self.output_label = ""
         self.gen.set_output_device(self.output_device)
+        # The last frequency and volume are restored so the app starts where
+        # the user left it. Stored values are clamped, because the config can
+        # outlive the ranges the controls allow.
+        self.last_frequency = max(
+            float(self.FREQ_MIN),
+            min(float(self.FREQ_MAX), cfg.ReadFloat(CFG_FREQUENCY, DEFAULT_FREQUENCY)),
+        )
+        self.last_volume = max(0, min(100, cfg.ReadInt(CFG_VOLUME, DEFAULT_VOLUME)))
+        self.gen.set_frequency(self.last_frequency)
+        self.gen.set_volume(self.last_volume / 100.0)
 
     def _save_prefs(self):
         cfg = self._config()
@@ -198,7 +214,19 @@ class MainFrame(wx.Frame):
         cfg.WriteInt(CFG_LARGE_STEP, self.large_step)
         cfg.Write(CFG_LISTEN_DEVICE, self.listen_label)
         cfg.Write(CFG_OUTPUT_DEVICE, self.output_label)
+        cfg.WriteFloat(CFG_FREQUENCY, self.last_frequency)
+        cfg.WriteInt(CFG_VOLUME, self.last_volume)
         cfg.Flush()
+
+    def _remember_frequency(self, value: float):
+        """Record a newly set frequency and persist it with the other prefs."""
+        self.last_frequency = float(value)
+        self._save_prefs()
+
+    def _remember_volume(self, percent: int):
+        """Record a newly set volume and persist it with the other prefs."""
+        self.last_volume = int(percent)
+        self._save_prefs()
 
     @staticmethod
     def _index_for(label: str, devices: list[tuple[int, str]]) -> int | None:
@@ -412,7 +440,11 @@ class MainFrame(wx.Frame):
         row = wx.BoxSizer(wx.HORIZONTAL)
         label = wx.StaticText(freq_parent, label="&Frequency in Hertz:")
         self.freq_input = wx.SpinCtrlDouble(
-            freq_parent, value="1000", min=self.FREQ_MIN, max=self.FREQ_MAX, inc=50
+            freq_parent,
+            value=f"{self.last_frequency:g}",
+            min=self.FREQ_MIN,
+            max=self.FREQ_MAX,
+            inc=50,
         )
         self.freq_input.SetDigits(0)
         self.freq_input.SetName("Frequency in Hertz, step 50")
@@ -440,7 +472,7 @@ class MainFrame(wx.Frame):
         self.preset_choice = wx.Choice(pre_parent, choices=[p[0] for p in self.PRESETS])
         self.preset_choice.SetName("Preset frequency selector")
         self.preset_choice.Bind(wx.EVT_CHOICE, self._on_preset)
-        self._sync_preset_selection(1000)
+        self._sync_preset_selection(self.last_frequency)
         pre_box.Add(pre_label, 0, wx.ALL, 3)
         pre_box.Add(self.preset_choice, 0, wx.EXPAND | wx.ALL, 3)
         vbox.Add(pre_box, 0, wx.EXPAND | wx.ALL, 8)
@@ -458,7 +490,7 @@ class MainFrame(wx.Frame):
         vol_label = wx.StaticText(vol_parent, label="&Volume, 0 to 100 percent:")
         self.vol_slider = wx.Slider(
             vol_parent,
-            value=30,
+            value=self.last_volume,
             minValue=0,
             maxValue=100,
             style=wx.SL_HORIZONTAL | wx.SL_LABELS,
@@ -491,6 +523,7 @@ class MainFrame(wx.Frame):
         except (ValueError, TypeError):
             return
         self.gen.set_frequency(val)
+        self._remember_frequency(val)
         self._sync_preset_selection(val)
 
     def _on_fixed_delta(self, event):
@@ -503,6 +536,7 @@ class MainFrame(wx.Frame):
         new_val = max(self.FREQ_MIN, min(self.FREQ_MAX, current + delta))
         self.freq_input.SetValue(new_val)
         self.gen.set_frequency(new_val)
+        self._remember_frequency(new_val)
         self._sync_preset_selection(new_val)
         self.freq_input.SetFocus()
         self.SetStatusText(f"Frequency {new_val:.0f} Hz")
@@ -522,6 +556,7 @@ class MainFrame(wx.Frame):
             val = dlg.GetValue()
             self.freq_input.SetValue(val)
             self.gen.set_frequency(val)
+            self._remember_frequency(val)
             self._sync_preset_selection(val)
             self.SetStatusText(f"Frequency {val} Hz")
         dlg.Destroy()
@@ -620,6 +655,7 @@ class MainFrame(wx.Frame):
         hertz = int(round(result))
         self.freq_input.SetValue(hertz)
         self.gen.set_frequency(hertz)
+        self._remember_frequency(hertz)
         self._sync_preset_selection(hertz)
         self.freq_input.SetFocus()
         self.SetStatusText(f"Loudest frequency: {hertz} Hz")
@@ -708,6 +744,7 @@ class MainFrame(wx.Frame):
         name, freq = self.PRESETS[idx]
         self.freq_input.SetValue(freq)
         self.gen.set_frequency(freq)
+        self._remember_frequency(freq)
         self.SetStatusText(f"Preset: {name}")
 
     def _on_toggle_play(self, _event):
@@ -732,6 +769,7 @@ class MainFrame(wx.Frame):
     def _on_volume(self, _event):
         vp = self.vol_slider.GetValue()
         self.gen.set_volume(vp / 100.0)
+        self._remember_volume(vp)
         self.SetStatusText(f"Volume {vp}%")
 
     def _on_menu_waveform(self, event):
@@ -777,6 +815,9 @@ class MainFrame(wx.Frame):
 
     def _on_close(self, event):
         self._closing = True
+        # Final save, so the restored frequency and volume are current even
+        # if a change reached the controls without a handler saving it.
+        self._save_prefs()
         self.gen.stop()
         event.Skip()
 
